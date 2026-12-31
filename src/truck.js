@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createTireTreadPBR, createTarpWeavePBR } from './pbrTextures.js';
 
 function makeSubUVPlane(width, height, u0, v0, u1, v1) {
   const geo = new THREE.PlaneGeometry(width, height);
@@ -178,12 +179,15 @@ function buildWheelMesh(radius, width, tireMat, rimMat, hubMat, boltMat) {
 
   const boltGeo = new THREE.CylinderGeometry(0.020, 0.020, width + 0.08, 6);
   boltGeo.rotateZ(Math.PI / 2);
+  const boltInst = new THREE.InstancedMesh(boltGeo, boltMat, 8);
+  const _bm = new THREE.Matrix4();
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2;
-    const bolt = new THREE.Mesh(boltGeo, boltMat);
-    bolt.position.set(0, Math.sin(a) * radius * 0.35, Math.cos(a) * radius * 0.35);
-    wheel.add(bolt);
+    _bm.makeTranslation(0, Math.sin(a) * radius * 0.35, Math.cos(a) * radius * 0.35);
+    boltInst.setMatrixAt(i, _bm);
   }
+  boltInst.instanceMatrix.needsUpdate = true;
+  wheel.add(boltInst);
 
   return wheel;
 }
@@ -265,11 +269,15 @@ function getTruckPhotoPack() {
   const sideNorm   = loadPhotoTexture(loader, './public/side_normal.jpg', false);
   const sideRough  = loadPhotoTexture(loader, './public/side_rough.jpg', false);
 
+  const tarpPBR = createTarpWeavePBR(128);
+  const tirePBR = createTireTreadPBR(128);
   _cachedPhotoPack = {
     frontMap, frontNorm, frontRough,
     rearMap, rearNorm, rearRough,
     sideMap, sideNorm, sideRough,
-    tarpTex: createTarpCanvasTexture(),
+    tarpPBR,
+    tirePBR,
+    tarpTex: tarpPBR.map,
   };
   return _cachedPhotoPack;
 }
@@ -390,18 +398,31 @@ export function createTruck(scene, settings) {
   const cabBlueMat = new THREE.MeshStandardMaterial({ color: 0x265490, roughness: 0.38, metalness: 0.14, envMapIntensity: envBoost });
   const ribBlueMat = new THREE.MeshStandardMaterial({ color: 0x295082, roughness: 0.56, metalness: 0.24 });
   const rustIronMat = new THREE.MeshStandardMaterial({ color: 0x5c3e2c, roughness: 0.82, metalness: 0.35 });
-  const chassisMat = new THREE.MeshStandardMaterial({ color: 0x292b2e, roughness: 0.84, metalness: 0.32 });
+  const chassisMat = new THREE.MeshStandardMaterial({ color: 0x292b2e, roughness: 0.70, metalness: 0.48 });
   const darkInteriorMat = new THREE.MeshStandardMaterial({ color: 0x181c22, roughness: 0.92 });
   const tarpMat = new THREE.MeshStandardMaterial({
-    map: photos.tarpTex,
-    color: 0x586259,
-    roughness: 0.90,
+    map: photos.tarpPBR.map,
+    normalMap: photos.tarpPBR.normalMap,
+    roughnessMap: photos.tarpPBR.roughnessMap,
+    aoMap: photos.tarpPBR.aoMap,
+    aoMapIntensity: 0.72,
+    color: 0xffffff,
+    roughness: 1.0,
     metalness: 0.0,
     side: THREE.DoubleSide,
   });
   const ropeMat = new THREE.MeshStandardMaterial({ color: 0x9b8c72, roughness: 0.92 });
-  const tireMat = new THREE.MeshStandardMaterial({ color: 0x1e2022, roughness: 0.88, metalness: 0.04 });
-  const rimMat = new THREE.MeshStandardMaterial({ color: 0x6f3124, roughness: 0.62, metalness: 0.36 });
+  const tireMat = new THREE.MeshStandardMaterial({
+    map: photos.tirePBR.map,
+    normalMap: photos.tirePBR.normalMap,
+    roughnessMap: photos.tirePBR.roughnessMap,
+    aoMap: photos.tirePBR.aoMap,
+    aoMapIntensity: 0.80,
+    color: 0xffffff,
+    roughness: 1.0,
+    metalness: 0.04,
+  });
+  const rimMat = new THREE.MeshStandardMaterial({ color: 0x6f3124, roughness: 0.45, metalness: 0.65 });
   const hubMat = new THREE.MeshStandardMaterial({ color: 0x2e2926, roughness: 0.72, metalness: 0.40 });
   const boltMat = new THREE.MeshStandardMaterial({ color: 0x544a42, roughness: 0.52, metalness: 0.60 });
   const mirrorMat = new THREE.MeshStandardMaterial({ color: 0x232528, roughness: 0.48, metalness: 0.25 });
@@ -518,558 +539,4 @@ export function createTruck(scene, settings) {
   bodyGroup.add(cabSideL);
 
   // Real 3D flared front wheel arch fenders
-  const archGeo = new THREE.TorusGeometry(wheelRadius + 0.12, 0.065, 6, 14, Math.PI * 0.92);
-  archGeo.rotateY(Math.PI / 2);
-  for (const sx of [-1, 1]) {
-    const arch = new THREE.Mesh(archGeo, cabBlueMat);
-    arch.position.set(sx * (bodyW * 0.5 - 0.04), wheelRadius + 0.05, frontAxleZ);
-    arch.rotation.x = Math.PI * 0.04;
-    bodyGroup.add(arch);
-  }
-
-  // --- 3. SEPARATE 3D GLASS (Split Windshields + Side Door Windows + Wipers) ---
-  const winPaneW = 0.92;
-  const winPaneH = 0.74;
-  for (const sx of [-0.52, 0.52]) {
-    const pane = new THREE.Mesh(new THREE.PlaneGeometry(winPaneW, winPaneH), glassMat);
-    pane.rotation.y = Math.PI;
-    pane.position.set(sx, 2.24, cabFrontZ - 0.025);
-    bodyGroup.add(pane);
-  }
-  // Center windshield mullion & wiper blades
-  const divider = new THREE.Mesh(new THREE.BoxGeometry(0.055, winPaneH + 0.08, 0.04), cabBlueMat);
-  divider.position.set(0, 2.24, cabFrontZ - 0.032);
-  bodyGroup.add(divider);
-
-  const wipers = [];
-  for (const wx of [-0.58, 0.42]) {
-    const pivot = new THREE.Group();
-    pivot.position.set(wx, 1.88, cabFrontZ - 0.040);
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.025, 0.02), mirrorMat);
-    blade.position.set(0.24, 0.10, 0);
-    blade.rotation.z = 0.38;
-    pivot.add(blade);
-    bodyGroup.add(pivot);
-    wipers.push(pivot);
-  }
-
-  // Side door glass panes (overlay reflection sheen matching side.png window openings)
-  for (const sx of [-1, 1]) {
-    const sideGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.84, 0.54), glassMat);
-    sideGlass.rotation.y = sx * Math.PI / 2;
-    sideGlass.position.set(sx * (bodyW * 0.5 + 0.022), 2.30, cabCenterZ - 0.08);
-    bodyGroup.add(sideGlass);
-  }
-
-  // --- 4. SEPARATE 3D WING MIRRORS & TUBULAR BRACKETS ---
-  for (const sx of [-1, 1]) {
-    const armTop = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.38, 6), mirrorMat);
-    armTop.rotation.z = Math.PI / 2;
-    armTop.position.set(sx * (bodyW * 0.5 + 0.18), 2.52, cabFrontZ + 0.22);
-    bodyGroup.add(armTop);
-
-    const armBot = armTop.clone();
-    armBot.position.y = 2.02;
-    bodyGroup.add(armBot);
-
-    const armVert = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.54, 6), mirrorMat);
-    armVert.position.set(sx * (bodyW * 0.5 + 0.35), 2.27, cabFrontZ + 0.22);
-    bodyGroup.add(armVert);
-
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.38, 0.22), mirrorMat);
-    head.position.set(sx * (bodyW * 0.5 + 0.36), 2.26, cabFrontZ + 0.20);
-    head.castShadow = Boolean(settings.shadows);
-    bodyGroup.add(head);
-  }
-
-  // --- 5. FRONT & REAR CHEVRON BUMPERS (Projected straight from front.png & rear.png!) ---
-  const fBumpGeo = makeSubUVPlane(bodyW + 0.08, 0.38, 0.122, 0.168, 0.871, 0.290);
-  const fBumpFace = new THREE.Mesh(fBumpGeo, frontMat);
-  fBumpFace.rotation.y = Math.PI;
-  fBumpFace.position.set(0, 0.62, cabFrontZ - 0.145);
-  bodyGroup.add(fBumpFace);
-
-  const frontBumper = new THREE.Mesh(new THREE.BoxGeometry(bodyW + 0.08, 0.38, 0.22), chassisMat);
-  frontBumper.position.set(0, 0.62, cabFrontZ - 0.03);
-  frontBumper.castShadow = Boolean(settings.shadows);
-  bodyGroup.add(frontBumper);
-
-  const rBumpGeo = makeSubUVPlane(bodyW, 0.26, 0.070, 0.145, 0.926, 0.222);
-  const rBumpFace = new THREE.Mesh(rBumpGeo, rearMat);
-  rBumpFace.position.set(0, 0.60, cargoEndZ + 0.125);
-  bodyGroup.add(rBumpFace);
-
-  const rearBumper = new THREE.Mesh(new THREE.BoxGeometry(bodyW, 0.26, 0.18), rustIronMat);
-  rearBumper.position.set(0, 0.60, cargoEndZ + 0.03);
-  rearBumper.castShadow = Boolean(settings.shadows);
-  bodyGroup.add(rearBumper);
-
-  // Twin rear rubber mudflaps
-  for (const sx of [-0.90, 0.90]) {
-    const flap = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.44, 0.03), tireMat);
-    flap.position.set(sx, 0.44, rearAxleZ + 0.72);
-    bodyGroup.add(flap);
-  }
-
-  // --- 6. CARGO BODY WITH REAL 3D VERTICAL STEEL RIBS & REAR LOCKING BARS ---
-  const cargoCore = new THREE.Mesh(new THREE.BoxGeometry(bodyW - 0.04, cargoH, cargoLen), rustIronMat);
-  cargoCore.position.set(0, cargoBotY + cargoH * 0.5, cargoCenterZ);
-  cargoCore.castShadow = Boolean(settings.shadows);
-  cargoCore.receiveShadow = true;
-  bodyGroup.add(cargoCore);
-
-  // Side photo projections (cargo region of side.png: u=[0.017..0.752], v=[0.390..0.889])
-  const cSideRGeo = makeSubUVPlane(cargoLen, cargoH, 0.017, 0.390, 0.752, 0.889);
-  const cSideR = new THREE.Mesh(cSideRGeo, sideMat);
-  cSideR.rotation.y = Math.PI / 2;
-  cSideR.position.set(bodyW * 0.5 + 0.008, cargoBotY + cargoH * 0.5, cargoCenterZ);
-  bodyGroup.add(cSideR);
-
-  const cSideLGeo = makeSubUVPlane(cargoLen, cargoH, 0.752, 0.390, 0.017, 0.889);
-  const cSideL = new THREE.Mesh(cSideLGeo, sideMat);
-  cSideL.rotation.y = -Math.PI / 2;
-  cSideL.position.set(-bodyW * 0.5 - 0.008, cargoBotY + cargoH * 0.5, cargoCenterZ);
-  bodyGroup.add(cSideL);
-
-  // Real 3D protruding vertical steel ribs matching exact side.png rib spacings!
-  const ribFracs = [0.043, 0.126, 0.210, 0.294, 0.377, 0.472, 0.552, 0.631, 0.720];
-  const ribGeo = new THREE.BoxGeometry(0.055, cargoH + 0.04, 0.08);
-  for (const rf of ribFracs) {
-    const t = (rf - 0.017) / (0.752 - 0.017); // 0=rear (+Z) .. 1=front (-Z)
-    const rz = cargoEndZ - t * cargoLen;
-    for (const sx of [-1, 1]) {
-      const rib = new THREE.Mesh(ribGeo, ribBlueMat);
-      rib.position.set(sx * (bodyW * 0.5 + 0.025), cargoBotY + cargoH * 0.5, rz);
-      bodyGroup.add(rib);
-    }
-  }
-  // Horizontal cargo top & bottom steel channel rails
-  const railSideGeo = new THREE.BoxGeometry(0.05, 0.085, cargoLen + 0.04);
-  for (const sx of [-1, 1]) {
-    for (const ry of [cargoBotY + 0.04, cargoTopY - 0.04]) {
-      const hRail = new THREE.Mesh(railSideGeo, rustIronMat);
-      hRail.position.set(sx * (bodyW * 0.5 + 0.022), ry, cargoCenterZ);
-      bodyGroup.add(hRail);
-    }
-  }
-
-  // Rear face photo projection (rear.png u=[0.070..0.926], v=[0.299..0.889] — HORN OK PLEASE, peacocks, DHABA 10 KM!)
-  const rearFaceGeo = makeSubUVPlane(bodyW, cargoH + 0.16, 0.070, 0.265, 0.926, 0.889);
-  const rearFace = new THREE.Mesh(rearFaceGeo, rearMat);
-  rearFace.position.set(0, cargoBotY + cargoH * 0.5 - 0.06, cargoEndZ + 0.012);
-  bodyGroup.add(rearFace);
-
-  // Real 3D rear vertical locking bars & hinge straps matching rear.png
-  const lockBarGeo = new THREE.CylinderGeometry(0.024, 0.024, cargoH - 0.06, 8);
-  for (const lx of [-0.15, 0.15, -0.68, 0.68]) {
-    const bar = new THREE.Mesh(lockBarGeo, rustIronMat);
-    bar.position.set(lx, cargoBotY + cargoH * 0.5 - 0.02, cargoEndZ + 0.045);
-    bodyGroup.add(bar);
-  }
-  for (const hy of [1.45, 2.02, 2.52]) {
-    for (const sx of [-1, 1]) {
-      const hinge = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.06, 0.055), rustIronMat);
-      hinge.position.set(sx * (bodyW * 0.5 - 0.10), hy, cargoEndZ + 0.032);
-      bodyGroup.add(hinge);
-    }
-  }
-
-  // --- 7. SCULPTED 3D TARPAULIN COVER + TIE-DOWN ROPES ---
-  const tarpMesh = buildSculptedTarp(cargoLen + 0.08, bodyW * 0.5, cargoTopY - 0.02, 3.16, tarpMat);
-  tarpMesh.position.set(0, 0, cargoCenterZ);
-  bodyGroup.add(tarpMesh);
-
-  // Vertical tie-down ropes on sides & rear matching photo tie lines
-  const ropeSideGeo = new THREE.CylinderGeometry(0.013, 0.013, 1.35, 5);
-  for (const rz of [cargoEndZ - 0.55, cargoCenterZ + 0.5, cargoCenterZ - 0.85, cargoStartZ + 0.55]) {
-    for (const sx of [-1, 1]) {
-      const rope = new THREE.Mesh(ropeSideGeo, ropeMat);
-      rope.position.set(sx * (bodyW * 0.5 + 0.048), cargoTopY - 0.42, rz);
-      bodyGroup.add(rope);
-    }
-  }
-  for (const rx of [-0.62, 0.0, 0.62]) {
-    const ropeR = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.60, 5), ropeMat);
-    ropeR.position.set(rx, cargoTopY + 0.08, cargoEndZ + 0.045);
-    bodyGroup.add(ropeR);
-  }
-
-  // Visible strapped delivery cargo crates on upper carrier rack (controlled by setCargoCount!)
-  const cargoCrates = [];
-  const crateMat = new THREE.MeshStandardMaterial({ color: 0x9b6d3c, roughness: 0.72 });
-  const crateBandMat = new THREE.MeshStandardMaterial({ color: 0xf0b818, roughness: 0.48 });
-  const crateGeo = new THREE.BoxGeometry(0.46, 0.24, 0.54);
-  const crateSlots = [
-    [-0.56, 3.22, 2.25], [0.56, 3.22, 2.25],
-    [-0.56, 3.22, 1.56], [0.56, 3.22, 1.56],
-    [0.00, 3.22, 2.25],  [0.00, 3.22, 1.56],
-    [-0.30, 3.22, 0.88], [0.30, 3.22, 0.88],
-  ];
-  for (let i = 0; i < crateSlots.length; i++) {
-    const cg = new THREE.Group();
-    cg.add(new THREE.Mesh(crateGeo, crateMat));
-    cg.add(new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.06, 0.56), crateBandMat));
-    const [cx, cy, cz] = crateSlots[i];
-    cg.position.set(cx, cy, cz);
-    cg.visible = i < 4;
-    bodyGroup.add(cg);
-    cargoCrates.push(cg);
-  }
-
-  // --- 8. MARIGOLD GARLAND (3D beaded curve draped across front grille matching front.png!) ---
-  const mgGeo = new THREE.SphereGeometry(0.056, 6, 5);
-  const mgMatA = new THREE.MeshStandardMaterial({ color: 0xe68416, roughness: 0.72 });
-  const mgMatB = new THREE.MeshStandardMaterial({ color: 0xf2b51f, roughness: 0.72 });
-  for (let i = 0; i < 13; i++) {
-    const t = i / 12;
-    const gx = (t * 2.0 - 1.0) * 0.64;
-    const gy = 1.62 - 0.34 * (1.0 - Math.pow(t * 2.0 - 1.0, 2));
-    const bead = new THREE.Mesh(mgGeo, i % 2 === 0 ? mgMatA : mgMatB);
-    bead.position.set(gx, gy, cabFrontZ - 0.055);
-    bodyGroup.add(bead);
-  }
-
-  // --- 9. SEPARATE 3D LIGHTS (Headlights, Amber Indicators, Rear Lamps, Roof Marker LEDs) ---
-  let headlightsOn = Boolean(settings.headlights);
-  const hlIntensity = settings.headlightIntensity ?? 185;
-  const hlDistance = settings.headlightDistance ?? 92;
-
-  const headlightMat = new THREE.MeshStandardMaterial({
-    color: 0xfff8e2,
-    emissive: 0xffe4ad,
-    emissiveIntensity: headlightsOn ? 3.8 : 0.08,
-    roughness: 0.14,
-  });
-  const indicatorMats = [];
-  const markerMats = [];
-  const headlightLights = [];
-  const headlightCones = [];
-  const headlightHalos = [];
-  const tailHalos = [];
-
-  const haloTex = settings.glowSprites ? createHeadlightHaloTexture() : null;
-  const hlHaloMat = haloTex
-    ? new THREE.SpriteMaterial({
-        map: haloTex, color: 0xffe8b8, transparent: true, opacity: 0.56,
-        blending: THREE.AdditiveBlending, depthWrite: false,
-      })
-    : null;
-  const tlHaloMat = haloTex
-    ? new THREE.SpriteMaterial({
-        map: haloTex, color: 0xff3628, transparent: true, opacity: 0.45,
-        blending: THREE.AdditiveBlending, depthWrite: false,
-      })
-    : null;
-
-  const hlGeo = new THREE.CylinderGeometry(0.14, 0.14, 0.06, 16);
-  hlGeo.rotateX(Math.PI / 2);
-
-  for (const sx of [-0.64, 0.64]) {
-    // Round headlight housing + lens matched to front.png!
-    const bezel = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.025, 6, 16), mirrorMat);
-    bezel.position.set(sx, 1.09, cabFrontZ - 0.036);
-    bodyGroup.add(bezel);
-
-    const lens = new THREE.Mesh(hlGeo, headlightMat);
-    lens.position.set(sx, 1.09, cabFrontZ - 0.028);
-    bodyGroup.add(lens);
-
-    const spot = new THREE.SpotLight(0xffe7b8, headlightsOn ? hlIntensity : 0.0, hlDistance, 0.46, 0.60, 1.50);
-    spot.position.set(sx, 1.09, cabFrontZ - 0.08);
-    spot.castShadow = false;
-    spot.target.position.set(sx * 0.55, -0.35, -30.0);
-    bodyGroup.add(spot, spot.target);
-    headlightLights.push(spot);
-
-    if (settings.headlightBeams) {
-      const beam = createHeadlightBeamCone(22.0, 3.6, 0.085);
-      beam.position.set(sx, 1.09, cabFrontZ - 0.08);
-      beam.rotation.x = -0.055;
-      beam.visible = headlightsOn;
-      bodyGroup.add(beam);
-      headlightCones.push(beam);
-    }
-    if (hlHaloMat) {
-      const hs = new THREE.Sprite(hlHaloMat);
-      hs.position.set(sx, 1.09, cabFrontZ - 0.16);
-      hs.scale.set(1.55, 1.55, 1);
-      hs.visible = headlightsOn;
-      hs.userData.skipAONormal = true;
-      bodyGroup.add(hs);
-      headlightHalos.push(hs);
-    }
-  }
-
-  // Separate amber front turn indicators
-  for (const sx of [-0.96, 0.96]) {
-    const indMat = new THREE.MeshStandardMaterial({
-      color: 0xffa61a, emissive: 0xff8000, emissiveIntensity: headlightsOn ? 1.4 : 0.12, roughness: 0.3,
-    });
-    const ind = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.12, 0.05), indMat);
-    ind.position.set(sx, 1.05, cabFrontZ - 0.028);
-    bodyGroup.add(ind);
-    indicatorMats.push(indMat);
-  }
-
-  // Multicolored cab crown marker LEDs
-  const mColors = [0xff4b3a, 0xffd02e, 0x2ee06b, 0x3ac3ff, 0xffa62e, 0x2ee06b, 0xff4b3a];
-  for (let i = 0; i < mColors.length; i++) {
-    const mm = new THREE.MeshStandardMaterial({
-      color: mColors[i], emissive: mColors[i], emissiveIntensity: headlightsOn ? 2.4 : 0.18,
-    });
-    const led = new THREE.Mesh(new THREE.SphereGeometry(0.032, 6, 5), mm);
-    led.position.set((i - 3) * 0.31, cabTopY + 0.05, cabFrontZ + 0.04);
-    bodyGroup.add(led);
-    markerMats.push(mm);
-  }
-
-  // Separate rear dual round tail/brake & amber lamps inside steel cages (rear.png!)
-  const taillightMat = new THREE.MeshStandardMaterial({
-    color: 0xd91c1c, emissive: 0xff2216, emissiveIntensity: headlightsOn ? 1.6 : 0.25, roughness: 0.26,
-  });
-  const rearAmberMat = new THREE.MeshStandardMaterial({
-    color: 0xe69516, emissive: 0xff8c00, emissiveIntensity: headlightsOn ? 1.2 : 0.15, roughness: 0.32,
-  });
-  const tailLamps = [];
-  const rlGeo = new THREE.CylinderGeometry(0.075, 0.075, 0.05, 12);
-  rlGeo.rotateX(Math.PI / 2);
-
-  for (const side of [-1, 1]) {
-    const cage = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.22, 0.08), chassisMat);
-    cage.position.set(side * 0.80, 0.82, cargoEndZ + 0.04);
-    bodyGroup.add(cage);
-
-    const redLamp = new THREE.Mesh(rlGeo, taillightMat);
-    redLamp.position.set(side * 0.88, 0.82, cargoEndZ + 0.085);
-    bodyGroup.add(redLamp);
-    tailLamps.push(redLamp);
-
-    const ambLamp = new THREE.Mesh(rlGeo, rearAmberMat);
-    ambLamp.position.set(side * 0.72, 0.82, cargoEndZ + 0.085);
-    bodyGroup.add(ambLamp);
-
-    if (tlHaloMat) {
-      const ts = new THREE.Sprite(tlHaloMat);
-      ts.position.set(side * 0.88, 0.82, cargoEndZ + 0.16);
-      ts.scale.set(1.05, 0.90, 1);
-      ts.userData.skipAONormal = true;
-      bodyGroup.add(ts);
-      tailHalos.push(ts);
-    }
-  }
-
-  // --- 10. SEPARATE 3D WHEELS (Front steerable singles, rear spinning duals!) ---
-  const frontWheels = [];
-  for (const sx of [-0.90, 0.90]) {
-    const steerPivot = new THREE.Group();
-    steerPivot.position.set(sx, wheelRadius, frontAxleZ);
-    const spinGroup = buildWheelMesh(wheelRadius, 0.28, tireMat, rimMat, hubMat, boltMat);
-    steerPivot.add(spinGroup);
-    group.add(steerPivot);
-    frontWheels.push({ steerPivot, spinGroup });
-  }
-
-  const rearWheels = [];
-  for (const side of [-1, 1]) {
-    for (const off of [0.76, 1.04]) {
-      const spinGroup = buildWheelMesh(wheelRadius, 0.24, tireMat, rimMat, hubMat, boltMat);
-      spinGroup.position.set(side * off, wheelRadius, rearAxleZ);
-      group.add(spinGroup);
-      rearWheels.push(spinGroup);
-    }
-  }
-
-  scene.add(group);
-
-  let wheelAngle = 0;
-  let currentRoll = 0;
-  let travelPhase = 0;
-  let wiperPhase = 0;
-
-  return {
-    group,
-    wheelBase,
-    maxSteerAngle: 0.48,
-    frontAxleZ,
-    rearAxleZ,
-    dimensions: { length: 7.05, width: 2.40, height: 3.16 },
-
-    setHeadlights(on) {
-      headlightsOn = Boolean(on);
-      headlightMat.emissiveIntensity = headlightsOn ? 3.8 : 0.08;
-      for (const spot of headlightLights) spot.intensity = headlightsOn ? hlIntensity : 0.0;
-      for (const cone of headlightCones) cone.visible = headlightsOn;
-      for (const h of headlightHalos) h.visible = headlightsOn;
-      for (const im of indicatorMats) im.emissiveIntensity = headlightsOn ? 1.4 : 0.12;
-      for (const mm of markerMats) mm.emissiveIntensity = headlightsOn ? 2.4 : 0.18;
-    },
-
-    getHeadlights() {
-      return headlightsOn;
-    },
-
-    setCargoCount(count) {
-      const clamped = Math.max(0, Math.min(cargoCrates.length, Math.round(count)));
-      for (let i = 0; i < cargoCrates.length; i++) cargoCrates[i].visible = i < clamped;
-    },
-
-    getHeadlightStates(outArray) {
-      bodyGroup.updateMatrixWorld();
-      for (let i = 0; i < headlightLights.length; i++) {
-        const spot = headlightLights[i];
-        outArray[i].position.setFromMatrixPosition(spot.matrixWorld);
-        outArray[i].targetPos.setFromMatrixPosition(spot.target.matrixWorld);
-        outArray[i].direction.subVectors(outArray[i].targetPos, outArray[i].position).normalize();
-        outArray[i].enabled = headlightsOn;
-      }
-      return outArray;
-    },
-
-    getTaillightStates(outArray) {
-      bodyGroup.updateMatrixWorld();
-      for (let i = 0; i < tailLamps.length; i++) {
-        const lamp = tailLamps[i];
-        outArray[i].position.setFromMatrixPosition(lamp.matrixWorld);
-        outArray[i].direction.set(0, -0.14, 1).transformDirection(bodyGroup.matrixWorld).normalize();
-        outArray[i].intensity = taillightMat.emissiveIntensity;
-      }
-      return outArray;
-    },
-
-    getWheelContactStates(outArray) {
-      group.updateMatrixWorld();
-      for (let i = 0; i < frontWheels.length; i++) {
-        const sp = frontWheels[i].steerPivot;
-        outArray[i].contactPos.set(0, -wheelRadius, 0).applyMatrix4(sp.matrixWorld);
-        outArray[i].forward.set(0, 0, -1).transformDirection(sp.matrixWorld).normalize();
-        outArray[i].right.set(1, 0, 0).transformDirection(sp.matrixWorld).normalize();
-        outArray[i].halfWidth = 0.14;
-        outArray[i].isDual = false;
-      }
-      const rearXs = [-0.90, 0.90];
-      for (let i = 0; i < 2; i++) {
-        const slot = outArray[2 + i];
-        slot.contactPos.set(rearXs[i], 0, rearAxleZ).applyMatrix4(group.matrixWorld);
-        slot.forward.set(0, 0, -1).transformDirection(group.matrixWorld).normalize();
-        slot.right.set(1, 0, 0).transformDirection(group.matrixWorld).normalize();
-        slot.halfWidth = 0.26;
-        slot.isDual = true;
-      }
-      return outArray;
-    },
-
-    resetVisuals() {
-      wheelAngle = 0;
-      currentRoll = 0;
-      travelPhase = 0;
-      wiperPhase = 0;
-      bodyGroup.rotation.set(0, 0, 0);
-      bodyGroup.position.set(0, 0, 0);
-    },
-
-    update(dt, { speed, steerAngle, angularVelocity, braking, raining = false }) {
-      wheelAngle -= (speed * dt) / wheelRadius;
-      for (const fw of frontWheels) {
-        fw.steerPivot.rotation.y = steerAngle;
-        fw.spinGroup.rotation.x = wheelAngle;
-      }
-      for (const rw of rearWheels) {
-        rw.rotation.x = wheelAngle;
-      }
-
-      // Animate windshield wipers gently during rain!
-      if (raining) {
-        wiperPhase += dt * 3.8;
-        const wAng = Math.sin(wiperPhase) * 0.48;
-        for (const w of wipers) w.rotation.z = wAng;
-      }
-
-      // Subtle chassis roll & road micro-bounce
-      const targetRoll = THREE.MathUtils.clamp(-angularVelocity * speed * 0.0085, -0.045, 0.045);
-      currentRoll = THREE.MathUtils.lerp(currentRoll, targetRoll, 1 - Math.exp(-8 * dt));
-      bodyGroup.rotation.z = currentRoll;
-
-      const moveFactor = settings.truckRoadBounce
-        ? THREE.MathUtils.clamp(Math.abs(speed) / 14.0, 0, 1)
-        : 0;
-      travelPhase += dt * (4.0 + Math.abs(speed) * 1.1);
-      bodyGroup.position.y =
-        moveFactor * (Math.sin(travelPhase) * 0.011 + Math.sin(travelPhase * 2.13) * 0.005);
-
-      taillightMat.emissiveIntensity = braking ? 4.2 : (headlightsOn ? 1.6 : 0.25);
-      if (tlHaloMat) {
-        tlHaloMat.opacity = braking ? 0.90 : (headlightsOn ? 0.45 : 0.0);
-        const s = braking ? 1.70 : 1.05;
-        for (let i = 0; i < tailHalos.length; i++) tailHalos[i].scale.set(s, s * 0.85, 1);
-      }
-    },
-  };
-}
-
-/**
- * Lightweight parked AI truck placed in OCCUPIED bays at every 5 km Truck Station!
- * Reuses the real photo textures with subtle color variation across Indian freight liveries.
- */
-export function createParkedTruck(variantIndex = 0) {
-  const photos = getTruckPhotoPack();
-  const tints = [0xd8b4a8, 0xb8d4c2, 0xe0d2a2, 0xb5c6e0];
-  const tint = tints[variantIndex % tints.length];
-
-  const grp = new THREE.Group();
-
-  const bodyW = 2.34;
-  const cargoMat = new THREE.MeshStandardMaterial({ map: photos.sideMap, color: tint, roughness: 0.72, alphaTest: 0.4 });
-  const rearMat  = new THREE.MeshStandardMaterial({ map: photos.rearMap, color: tint, roughness: 0.74, alphaTest: 0.4 });
-  const cabMat   = new THREE.MeshStandardMaterial({ map: photos.frontMap, color: tint, roughness: 0.50, alphaTest: 0.4 });
-  const solidCab = new THREE.MeshStandardMaterial({ color: variantIndex % 2 === 0 ? 0x8b3328 : 0x2a5a42, roughness: 0.55 });
-  const tarpMat  = new THREE.MeshStandardMaterial({ map: photos.tarpTex, color: 0x4c544e, roughness: 0.90 });
-  const darkMat  = new THREE.MeshStandardMaterial({ color: 0x222428, roughness: 0.88 });
-
-  // Cargo box + projected rear & sides
-  const cargo = new THREE.Mesh(new THREE.BoxGeometry(bodyW, 1.70, 5.20), darkMat);
-  cargo.position.set(0, 1.88, 0.86);
-  grp.add(cargo);
-
-  const rearP = new THREE.Mesh(makeSubUVPlane(bodyW, 1.80, 0.070, 0.265, 0.926, 0.889), rearMat);
-  rearP.position.set(0, 1.84, 3.47);
-  grp.add(rearP);
-
-  const sR = new THREE.Mesh(makeSubUVPlane(5.20, 1.70, 0.017, 0.390, 0.752, 0.889), cargoMat);
-  sR.rotation.y = Math.PI / 2; sR.position.set(bodyW * 0.5 + 0.01, 1.88, 0.86);
-  grp.add(sR);
-
-  const sL = new THREE.Mesh(makeSubUVPlane(5.20, 1.70, 0.752, 0.390, 0.017, 0.889), cargoMat);
-  sL.rotation.y = -Math.PI / 2; sL.position.set(-bodyW * 0.5 - 0.01, 1.88, 0.86);
-  grp.add(sL);
-
-  // Tarpaulin arched roof
-  const tarp = buildSculptedTarp(5.24, bodyW * 0.5, 2.70, 3.10, tarpMat);
-  tarp.position.set(0, 0, 0.86);
-  grp.add(tarp);
-
-  // Cab block + projected front
-  const cab = new THREE.Mesh(new THREE.BoxGeometry(bodyW - 0.04, 2.15, 1.62), solidCab);
-  cab.position.set(0, 1.88, -2.58);
-  grp.add(cab);
-
-  const frontP = new THREE.Mesh(makeSubUVPlane(bodyW - 0.02, 2.12, 0.122, 0.289, 0.871, 0.947), cabMat);
-  frontP.rotation.y = Math.PI; frontP.position.set(0, 1.89, -3.40);
-  grp.add(frontP);
-
-  // Simple chassis & 4 parked wheels grounded at y=0
-  const ch = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.35, 6.4), darkMat);
-  ch.position.set(0, 0.75, 0.0);
-  grp.add(ch);
-
-  const wGeo = new THREE.CylinderGeometry(0.49, 0.49, 0.30, 12);
-  wGeo.rotateZ(Math.PI / 2);
-  for (const wx of [-0.90, 0.90]) {
-    for (const wz of [-2.22, 1.96]) {
-      const wh = new THREE.Mesh(wGeo, darkMat);
-      wh.position.set(wx, 0.49, wz);
-      grp.add(wh);
-    }
-  }
-
-  return grp;
-}
+  
