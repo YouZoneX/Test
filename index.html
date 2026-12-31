@@ -1,0 +1,888 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <title>Himalayan Highway — Heavy Evening Rain</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+        -webkit-tap-highlight-color: transparent;
+      }
+
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #0d1624;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
+        touch-action: none;
+        overscroll-behavior: none;
+      }
+
+      #game {
+        display: block;
+        width: 100vw;
+        height: 100vh;
+        touch-action: none;
+        cursor: grab;
+      }
+
+      #game.dragging {
+        cursor: grabbing;
+      }
+
+      .hud-badge {
+        position: fixed;
+        background: rgba(12, 18, 28, 0.72);
+        color: #f3f6fa;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        backdrop-filter: blur(6px);
+        -webkit-backdrop-filter: blur(6px);
+        border-radius: 8px;
+        padding: 8px 12px;
+        font-size: 13px;
+        line-height: 1.4;
+        pointer-events: none;
+        letter-spacing: 0.01em;
+        z-index: 10;
+      }
+
+      #fps {
+        top: max(12px, env(safe-area-inset-top, 12px));
+        left: max(12px, env(safe-area-inset-left, 12px));
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-weight: 600;
+        color: #a8f0c2;
+        min-width: 78px;
+        text-align: center;
+        padding: 7px 10px;
+      }
+
+      #telemetry {
+        top: max(12px, env(safe-area-inset-top, 12px));
+        right: max(12px, env(safe-area-inset-right, 12px));
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+        padding: 6px 10px;
+      }
+
+      #speed {
+        font-size: 17px;
+        font-weight: 700;
+        color: #ffd36b;
+        line-height: 1.2;
+      }
+
+      #camera-mode,
+      #distance {
+        color: #d6e2f0;
+        font-size: 11px;
+        line-height: 1.3;
+      }
+
+      #hdri-status {
+        top: calc(max(12px, env(safe-area-inset-top, 12px)) + 58px);
+        left: 50%;
+        transform: translateX(-50%);
+        font-size: 11px;
+        color: #ffd8a6;
+        border-color: rgba(255, 196, 130, 0.35);
+        white-space: nowrap;
+      }
+
+      #error-banner {
+        top: calc(max(12px, env(safe-area-inset-top, 12px)) + 96px);
+        left: 50%;
+        transform: translateX(-50%);
+        max-width: min(92vw, 520px);
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11px;
+        color: #ffb0b0;
+        border-color: rgba(255, 110, 110, 0.5);
+        background: rgba(38, 12, 16, 0.88);
+        white-space: pre-wrap;
+        word-break: break-word;
+        z-index: 50;
+      }
+
+      #arrived {
+        top: calc(max(12px, env(safe-area-inset-top, 12px)) + 96px);
+        left: 50%;
+        transform: translateX(-50%);
+        background: rgba(23, 42, 24, 0.88);
+        border-color: rgba(164, 245, 168, 0.45);
+        color: #d6ffd8;
+        font-weight: 600;
+        font-size: 13px;
+        white-space: nowrap;
+      }
+
+      /* --- Translucent Grey Touch Controls (matched to reference button sheet) --- */
+      .touch-ui {
+        position: fixed;
+        z-index: 20;
+        display: flex;
+        align-items: flex-end;
+        pointer-events: none;
+      }
+
+      .touch-btn {
+        pointer-events: auto;
+        appearance: none;
+        -webkit-appearance: none;
+        border: 1.5px solid rgba(255, 255, 255, 0.34);
+        background: linear-gradient(
+          180deg,
+          rgba(168, 174, 182, 0.62) 0%,
+          rgba(116, 123, 132, 0.56) 52%,
+          rgba(92, 99, 108, 0.64) 100%
+        );
+        box-shadow:
+          inset 0 1px 1px rgba(255, 255, 255, 0.42),
+          0 4px 14px rgba(0, 0, 0, 0.36);
+        backdrop-filter: blur(6px);
+        -webkit-backdrop-filter: blur(6px);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        touch-action: none;
+        transition: transform 0.08s ease, background 0.1s ease, border-color 0.1s ease;
+      }
+
+      .touch-btn svg {
+        width: 66%;
+        height: 66%;
+        pointer-events: none;
+        filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
+      }
+
+      .touch-btn.active,
+      .touch-btn:active {
+        transform: scale(0.93);
+        background: linear-gradient(
+          180deg,
+          rgba(210, 218, 228, 0.78) 0%,
+          rgba(148, 158, 170, 0.72) 100%
+        );
+        border-color: rgba(255, 255, 255, 0.72);
+      }
+
+      /* Top-center Camera & Pause buttons */
+      #top-actions {
+        top: max(12px, env(safe-area-inset-top, 12px));
+        left: 50%;
+        transform: translateX(-50%);
+        align-items: center;
+        gap: 10px;
+      }
+
+      .icon-btn {
+        width: 46px;
+        height: 46px;
+        border-radius: 13px;
+      }
+
+      /* Bottom-left Left & Right Steering Arrows */
+      #steer-controls {
+        left: max(16px, env(safe-area-inset-left, 16px));
+        bottom: max(30px, calc(env(safe-area-inset-bottom, 0px) + 26px));
+        gap: 12px;
+      }
+
+      .arrow-btn {
+        width: 66px;
+        height: 66px;
+        border-radius: 16px;
+      }
+
+      .arrow-btn svg {
+        width: 62%;
+        height: 62%;
+      }
+
+      /* Bottom-right Brake & Accelerator Pedals */
+      #pedal-controls {
+        right: max(16px, env(safe-area-inset-right, 16px));
+        bottom: max(24px, calc(env(safe-area-inset-bottom, 0px) + 20px));
+        gap: 12px;
+        align-items: flex-end;
+      }
+
+      .pedal-btn {
+        padding: 6px 4px;
+      }
+
+      .pedal-btn svg {
+        width: 82%;
+        height: 88%;
+      }
+
+      .pedal-brake {
+        width: 58px;
+        height: 92px;
+        border-radius: 26px;
+      }
+
+      .pedal-gas {
+        width: 62px;
+        height: 126px;
+        border-radius: 28px;
+      }
+
+      .pedal-brake.active,
+      .pedal-brake:active {
+        border-color: rgba(255, 130, 120, 0.85);
+        box-shadow:
+          inset 0 1px 1px rgba(255, 255, 255, 0.45),
+          0 0 16px rgba(255, 82, 72, 0.45);
+      }
+
+      .pedal-gas.active,
+      .pedal-gas:active {
+        border-color: rgba(130, 245, 168, 0.85);
+        box-shadow:
+          inset 0 1px 1px rgba(255, 255, 255, 0.45),
+          0 0 16px rgba(62, 220, 120, 0.45);
+      }
+
+      /* Desktop keyboard bar — centered cleanly between steering arrows and pedals */
+      #controls {
+        bottom: 16px;
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        flex-wrap: nowrap;
+        justify-content: center;
+        gap: 12px;
+        font-size: 11px;
+        color: #e2e9f2;
+        white-space: nowrap;
+      }
+
+      kbd {
+        display: inline-block;
+        padding: 1px 5px;
+        border-radius: 4px;
+        background: rgba(255, 255, 255, 0.16);
+        border: 1px solid rgba(255, 255, 255, 0.25);
+        font-family: ui-monospace, monospace;
+        font-size: 10px;
+        color: #fff;
+      }
+
+      /* Hide desktop keyboard legend on phones / touch devices / narrow screens */
+      @media (max-width: 960px), (pointer: coarse) {
+        #controls {
+          display: none;
+        }
+      }
+
+      @media (max-width: 420px) {
+        #fps {
+          min-width: 68px;
+          font-size: 11px;
+          padding: 6px 8px;
+        }
+        #telemetry {
+          padding: 5px 8px;
+        }
+        #speed {
+          font-size: 15px;
+        }
+        .icon-btn {
+          width: 42px;
+          height: 42px;
+          border-radius: 12px;
+        }
+        #top-actions {
+          gap: 8px;
+        }
+        .arrow-btn {
+          width: 58px;
+          height: 58px;
+          border-radius: 14px;
+        }
+        #steer-controls {
+          gap: 10px;
+          bottom: max(56px, calc(env(safe-area-inset-bottom, 0px) + 50px));
+        }
+        #pedal-controls {
+          gap: 10px;
+          bottom: max(52px, calc(env(safe-area-inset-bottom, 0px) + 46px));
+        }
+        .pedal-brake {
+          width: 52px;
+          height: 82px;
+        }
+        .pedal-gas {
+          width: 56px;
+          height: 112px;
+        }
+      }
+
+
+      /* Fix narrow portrait phone HUD spacing so Camera/Pause, Telemetry & HDRI pill never overlap */
+      @media (max-width: 640px) {
+        #top-actions {
+          top: calc(max(12px, env(safe-area-inset-top, 12px)) + 40px);
+          left: max(12px, env(safe-area-inset-left, 12px));
+          transform: none;
+          gap: 8px;
+        }
+        .icon-btn {
+          width: 42px;
+          height: 42px;
+          border-radius: 12px;
+        }
+        #telemetry {
+          max-width: calc(100vw - 128px);
+          padding: 5px 9px;
+        }
+        #speed {
+          font-size: 16px;
+        }
+        #camera-mode,
+        #distance,
+        #station-dist,
+        #cargo-hud {
+          font-size: 10.5px;
+          line-height: 1.28;
+        }
+        #hdri-status {
+          top: calc(max(12px, env(safe-area-inset-top, 12px)) + 102px);
+        }
+        #error-banner,
+        #arrived {
+          top: calc(max(12px, env(safe-area-inset-top, 12px)) + 138px);
+        }
+      }
+
+      /* --- Pause Overlay with Green Resume Button --- */
+      #pause-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 100;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(8, 12, 20, 0.62);
+        backdrop-filter: blur(8px);
+        -webkit-backdrop-filter: blur(8px);
+        touch-action: none;
+      }
+
+      .pause-card {
+        width: min(86vw, 310px);
+        padding: 26px 22px 22px;
+        border-radius: 18px;
+        background: rgba(20, 27, 38, 0.90);
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 16px;
+      }
+
+      .pause-title {
+        font-size: 24px;
+        font-weight: 800;
+        letter-spacing: 0.12em;
+        color: #f3f6fa;
+      }
+
+      .pause-btn {
+        appearance: none;
+        -webkit-appearance: none;
+        border: none;
+        border-radius: 12px;
+        font-weight: 700;
+        cursor: pointer;
+        touch-action: manipulation;
+        transition: transform 0.08s ease, filter 0.12s ease;
+      }
+
+      .pause-btn:active {
+        transform: scale(0.96);
+      }
+
+      .resume-btn {
+        width: 100%;
+        padding: 14px 24px;
+        font-size: 18px;
+        letter-spacing: 0.03em;
+        color: #ffffff;
+        background: linear-gradient(180deg, #2ecc71 0%, #1ea658 100%);
+        border: 1px solid rgba(154, 255, 190, 0.55);
+        box-shadow: 0 6px 20px rgba(34, 197, 94, 0.38);
+      }
+
+      .resume-btn:hover {
+        filter: brightness(1.06);
+      }
+
+      .pause-sub-actions {
+        width: 100%;
+        display: flex;
+        gap: 10px;
+      }
+
+      .secondary-btn {
+        flex: 1;
+        padding: 10px 12px;
+        font-size: 13px;
+        color: #e5ebf3;
+        background: rgba(140, 150, 165, 0.28);
+        border: 1px solid rgba(255, 255, 255, 0.22);
+      }
+
+      .hidden {
+        display: none !important;
+      }
+
+      /* Lightweight zero-shader cinematic grade & vignette overlay (active in Fast 60 FPS mode) */
+      #css-grade {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        z-index: 4;
+        background:
+          radial-gradient(ellipse 86% 80% at 50% 50%, rgba(0, 0, 0, 0) 56%, rgba(12, 18, 28, 0.22) 100%);
+      }
+
+      #station-dist {
+        color: #8fd3ff;
+        font-size: 11px;
+        line-height: 1.3;
+        font-weight: 600;
+      }
+
+      #cargo-hud {
+        color: #ffe08a;
+        font-size: 11px;
+        line-height: 1.3;
+      }
+
+      #stop-prompt {
+        position: fixed;
+        left: 50%;
+        bottom: max(124px, calc(env(safe-area-inset-bottom, 0px) + 116px));
+        transform: translateX(-50%);
+        z-index: 35;
+      }
+
+      .stop-pill-btn {
+        appearance: none;
+        -webkit-appearance: none;
+        border: 1.5px solid rgba(255, 224, 140, 0.72);
+        border-radius: 999px;
+        padding: 11px 22px;
+        font-size: 14px;
+        font-weight: 700;
+        color: #fff;
+        background: linear-gradient(180deg, rgba(217, 119, 6, 0.92) 0%, rgba(154, 70, 4, 0.94) 100%);
+        box-shadow: 0 6px 22px rgba(0, 0, 0, 0.45);
+        cursor: pointer;
+        white-space: nowrap;
+        touch-action: manipulation;
+      }
+
+      .stop-pill-btn.station-pill {
+        border-color: rgba(140, 215, 255, 0.85);
+        background: linear-gradient(180deg, rgba(14, 116, 174, 0.94) 0%, rgba(11, 74, 120, 0.95) 100%);
+      }
+
+      .stop-pill-btn:active {
+        transform: scale(0.95);
+      }
+
+      .overlay-modal {
+        position: fixed;
+        inset: 0;
+        z-index: 105;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(8, 12, 20, 0.68);
+        backdrop-filter: blur(8px);
+        -webkit-backdrop-filter: blur(8px);
+        touch-action: none;
+      }
+
+      .stop-card {
+        width: min(89vw, 352px);
+        gap: 12px;
+        padding: 20px 18px 18px;
+      }
+
+      .stop-badge {
+        padding: 4px 12px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+      }
+
+      .dhaba-badge {
+        background: rgba(245, 158, 11, 0.22);
+        border: 1px solid rgba(251, 191, 36, 0.5);
+        color: #fde68a;
+      }
+
+      .station-badge {
+        background: rgba(56, 189, 248, 0.20);
+        border: 1px solid rgba(125, 211, 252, 0.5);
+        color: #bae6fd;
+      }
+
+      .stop-title {
+        font-size: 21px;
+        letter-spacing: 0.03em;
+      }
+
+      .stop-desc {
+        font-size: 13px;
+        line-height: 1.45;
+        color: #cbd5e1;
+        text-align: center;
+      }
+
+      .stop-stats {
+        width: 100%;
+        border-radius: 10px;
+        padding: 9px 12px;
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid rgba(255, 255, 255, 0.10);
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        font-size: 12px;
+        color: #cbd5e1;
+      }
+
+      .stat-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+
+      .stat-row strong {
+        color: #f8fafc;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .manifest-box {
+        width: 100%;
+        border-radius: 11px;
+        padding: 10px 12px;
+        text-align: left;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+
+      .delivered-box {
+        background: rgba(22, 101, 52, 0.26);
+        border: 1px solid rgba(74, 222, 128, 0.35);
+      }
+
+      .pickup-box {
+        background: rgba(14, 116, 174, 0.22);
+        border: 1px solid rgba(96, 165, 250, 0.35);
+      }
+
+      .manifest-label {
+        font-size: 10px;
+        font-weight: 800;
+        letter-spacing: 0.09em;
+        color: #94a3b8;
+      }
+
+      .manifest-value {
+        font-size: 15px;
+        font-weight: 700;
+        color: #f8fafc;
+      }
+
+      .manifest-earn {
+        font-size: 14px;
+        font-weight: 800;
+        color: #86efac;
+      }
+
+      .manifest-dest {
+        font-size: 12px;
+        color: #bae6fd;
+      }
+
+      .quality-row {
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .quality-label {
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        color: #94a3b8;
+        text-transform: uppercase;
+      }
+
+      .quality-btns {
+        display: flex;
+        gap: 6px;
+        width: 100%;
+      }
+
+      .q-btn {
+        flex: 1;
+        appearance: none;
+        -webkit-appearance: none;
+        padding: 8px 6px;
+        border-radius: 9px;
+        font-size: 12px;
+        font-weight: 700;
+        color: #cbd5e1;
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        cursor: pointer;
+        touch-action: manipulation;
+      }
+
+      .q-btn.active {
+        color: #0b1912;
+        background: #4ade80;
+        border-color: #bbf7d0;
+      }
+
+      #weather-hud {
+        color: #c8f0d8;
+        font-size: 11px;
+        line-height: 1.3;
+        font-weight: 600;
+      }
+
+      .quality-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+
+      .hz-tag {
+        font-size: 10px;
+        color: #94a3b8;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .pause-card {
+        gap: 11px;
+        padding: 20px 18px 18px;
+      }
+
+      .secondary-btn {
+        padding: 9px 8px;
+        font-size: 12px;
+        white-space: nowrap;
+      }
+    </style>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.181.0/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.181.0/examples/jsm/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+    <div id="css-grade" aria-hidden="true"></div>
+
+    <div id="fps" class="hud-badge">0 FPS</div>
+
+    <!-- Top-center Camera & Pause buttons -->
+    <div id="top-actions" class="touch-ui">
+      <button id="btn-camera" class="touch-btn icon-btn" type="button" aria-label="Change Camera Angle" title="Camera (C)">
+        <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#ffffff" fill-rule="evenodd" d="M16.5 11 h15 l2.6 4.5 H39 a4 4 0 0 1 4 4 v16 a4 4 0 0 1 -4 4 H9 a4 4 0 0 1 -4 -4 v-16 a4 4 0 0 1 4 -4 h4.9 z M24 20 a7.5 7.5 0 1 0 0 15 a7.5 7.5 0 1 0 0 -15 z"/><circle cx="24" cy="27.5" r="4.2" fill="#ffffff"/></svg>
+      </button>
+      <button id="btn-pause" class="touch-btn icon-btn" type="button" aria-label="Pause Game" title="Pause (P)">
+        <svg viewBox="0 0 48 48" aria-hidden="true"><rect x="12" y="10" width="9" height="28" rx="2.5" fill="#ffffff"/><rect x="27" y="10" width="9" height="28" rx="2.5" fill="#ffffff"/></svg>
+      </button>
+    </div>
+
+    <div id="telemetry" class="hud-badge">
+      <div id="speed">0 km/h</div>
+      <div id="camera-mode">Cam: Chase • 0.00 km</div>
+      <div id="distance">Dhaba: 312 m</div>
+      <div id="station-dist">Stn #1: 4.99 km</div>
+      <div id="cargo-hud">Cargo: 4 pkg • ₹0</div>
+      <div id="weather-hud">Sunrise (Dawn)</div>
+    </div>
+
+    <div id="hdri-status" class="hud-badge">Loading evening rain HDRI…</div>
+    <div id="error-banner" class="hud-badge hidden"></div>
+
+    <div id="stop-prompt" class="hidden">
+      <button id="btn-stop-action" class="stop-pill-btn" type="button">Take Chai Break</button>
+    </div>
+
+    <!-- Pahad Dhaba Tea Break Modal (with Continue Ride!) -->
+    <div id="dhaba-modal" class="overlay-modal hidden" role="dialog" aria-modal="true">
+      <div class="pause-card stop-card">
+        <div class="stop-badge dhaba-badge">☕ PAHAD DHABA</div>
+        <div class="pause-title stop-title">Tea Break Time!</div>
+        <p class="stop-desc">Fresh adrak chai &amp; hot snacks in the rain. Rested up and ready for the mountain highway ahead.</p>
+        <div class="stop-stats">
+          <div class="stat-row"><span>Odometer</span><strong id="dhaba-odo">0.32 km</strong></div>
+          <div class="stat-row"><span>Chai Breaks</span><strong id="dhaba-chai-count">1</strong></div>
+          <div class="stat-row"><span>Active Cargo</span><strong id="dhaba-cargo-info">4 pkg → Stn #1</strong></div>
+        </div>
+        <button id="btn-dhaba-continue" class="pause-btn resume-btn" type="button">Continue Ride →</button>
+      </div>
+    </div>
+
+    <!-- 10 km Freight Truck Station Delivery & New Cargo Modal -->
+    <div id="station-modal" class="overlay-modal hidden" role="dialog" aria-modal="true">
+      <div class="pause-card stop-card">
+        <div class="stop-badge station-badge" id="station-header-badge">TRUCK STATION #1 • 5 KM</div>
+        <div class="pause-title stop-title">Cargo Exchange</div>
+        <div class="manifest-box delivered-box">
+          <div class="manifest-label">DELIVERED</div>
+          <div id="station-delivered-text" class="manifest-value">4× Apple Crates</div>
+          <div id="station-payout-text" class="manifest-earn">+₹2,200</div>
+        </div>
+        <div class="manifest-box pickup-box">
+          <div class="manifest-label">NEW SHIPMENT LOADED</div>
+          <div id="station-pickup-text" class="manifest-value">6× Woollen Blankets</div>
+          <div id="station-dest-text" class="manifest-dest">Deliver to Truck Station #2 (10 km)</div>
+        </div>
+        <div class="stop-stats">
+          <div class="stat-row"><span>Total Earnings</span><strong id="station-wallet">₹2,200</strong></div>
+          <div class="stat-row"><span>Packages Delivered</span><strong id="station-total-pkg">4</strong></div>
+        </div>
+        <button id="btn-station-continue" class="pause-btn resume-btn" type="button">Load &amp; Continue Ride →</button>
+      </div>
+    </div>
+
+    <div id="arrived" class="hud-badge hidden">
+      Reached Pahad Dhaba — Chai Time!
+    </div>
+
+    <!-- Bottom-left Left & Right Steering Arrows -->
+    <div id="steer-controls" class="touch-ui">
+      <button id="btn-left" class="touch-btn arrow-btn" type="button" aria-label="Steer Left">
+        <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M32 9 L12 24 L32 39 Z" fill="#ffffff" stroke="#ffffff" stroke-width="2.5" stroke-linejoin="round"/></svg>
+      </button>
+      <button id="btn-right" class="touch-btn arrow-btn" type="button" aria-label="Steer Right">
+        <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M16 9 L36 24 L16 39 Z" fill="#ffffff" stroke="#ffffff" stroke-width="2.5" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
+
+    <!-- Bottom-right Brake & Accelerator Pedals -->
+    <div id="pedal-controls" class="touch-ui">
+      <button id="btn-brake" class="touch-btn pedal-btn pedal-brake" type="button" aria-label="Brake or Reverse">
+        <svg viewBox="0 0 48 64" aria-hidden="true"><mask id="brake-mask"><rect x="0" y="0" width="48" height="64" fill="white"/><circle cx="15" cy="18" r="1.7" fill="black"/><circle cx="24" cy="18" r="1.7" fill="black"/><circle cx="33" cy="18" r="1.7" fill="black"/><circle cx="19.5" cy="26" r="1.6" fill="black"/><circle cx="28.5" cy="26" r="1.6" fill="black"/><circle cx="15" cy="34" r="1.7" fill="black"/><circle cx="24" cy="34" r="1.7" fill="black"/><circle cx="33" cy="34" r="1.7" fill="black"/><rect x="12" y="42" width="24" height="2.4" rx="1.2" fill="black"/><rect x="12" y="47" width="24" height="2.4" rx="1.2" fill="black"/><rect x="12" y="52" width="24" height="2.4" rx="1.2" fill="black"/></mask><rect x="7" y="10" width="34" height="48" rx="6" fill="rgba(255,255,255,0.92)" mask="url(#brake-mask)"/></svg>
+      </button>
+      <button id="btn-gas" class="touch-btn pedal-btn pedal-gas" type="button" aria-label="Accelerate">
+        <svg viewBox="0 0 48 92" aria-hidden="true"><mask id="gas-mask"><rect x="0" y="0" width="48" height="92" fill="white"/><circle cx="19" cy="16" r="2.0" fill="black"/><circle cx="31" cy="16" r="2.0" fill="black"/><circle cx="19" cy="26" r="2.0" fill="black"/><circle cx="31" cy="26" r="2.0" fill="black"/><circle cx="19" cy="36" r="2.0" fill="black"/><circle cx="31" cy="36" r="2.0" fill="black"/><circle cx="19" cy="46" r="2.0" fill="black"/><circle cx="31" cy="46" r="2.0" fill="black"/><rect x="10" y="58" width="28" height="2.8" rx="1.4" fill="black"/><rect x="10" y="64.5" width="28" height="2.8" rx="1.4" fill="black"/><rect x="10" y="71" width="28" height="2.8" rx="1.4" fill="black"/><rect x="10" y="77.5" width="28" height="2.8" rx="1.4" fill="black"/></mask><path d="M12 8 H37 a4 4 0 0 1 4 4 V80 a4 4 0 0 1 -4 4 H9 a4 4 0 0 1 -4 -4 V57 c0 -2 1.2 -3.8 3 -4.6 L8.5 12 a4 4 0 0 1 3.5 -4 z" fill="rgba(255,255,255,0.94)" mask="url(#gas-mask)"/></svg>
+      </button>
+    </div>
+
+    <!-- Desktop keyboard legend (hidden on mobile / narrow screens) -->
+    <div id="controls" class="hud-badge">
+      <span><kbd>W</kbd>/<kbd>S</kbd> or <kbd>↑</kbd>/<kbd>↓</kbd> Throttle / Brake</span>
+      <span><kbd>A</kbd>/<kbd>D</kbd> or <kbd>←</kbd>/<kbd>→</kbd> Steer</span>
+      <span><kbd>H</kbd> Lights</span>
+      <span><kbd>C</kbd> Camera</span>
+      <span><kbd>P</kbd> Pause</span>
+      <span><kbd>R</kbd> Reset</span>
+      <span>Drag to Rotate</span>
+    </div>
+
+    <!-- Pause Overlay with Green Resume Button -->
+    <div id="pause-overlay" class="hidden" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+      <div class="pause-card">
+        <div id="pause-title" class="pause-title">PAUSED</div>
+        <button id="btn-resume" class="pause-btn resume-btn" type="button">Resume</button>
+        <div class="quality-row">
+          <span class="quality-label">Graphics:</span>
+          <div class="quality-btns">
+            <button id="btn-gfx-low" class="q-btn g-btn" type="button" data-gfx="low">Low</button>
+            <button id="btn-gfx-medium" class="q-btn g-btn" type="button" data-gfx="medium">Medium</button>
+            <button id="btn-gfx-high" class="q-btn g-btn" type="button" data-gfx="high">High</button>
+          </div>
+        </div>
+        <div class="quality-row">
+          <div class="quality-header">
+            <span class="quality-label">Target FPS:</span>
+            <span id="hz-readout" class="hz-tag">Screen: -- Hz</span>
+          </div>
+          <div class="quality-btns">
+            <button id="btn-fps-60" class="q-btn f-btn" type="button" data-fps="60">60 FPS</button>
+            <button id="btn-fps-90" class="q-btn f-btn" type="button" data-fps="90">90 FPS</button>
+            <button id="btn-fps-120" class="q-btn f-btn" type="button" data-fps="120">120 FPS</button>
+          </div>
+        </div>
+        <div class="quality-row">
+          <span class="quality-label">Render Distance:</span>
+          <div class="quality-btns">
+            <button id="btn-dist-250" class="q-btn r-btn" type="button" data-dist="250">250 m</button>
+            <button id="btn-dist-500" class="q-btn r-btn" type="button" data-dist="500">500 m</button>
+            <button id="btn-dist-1000" class="q-btn r-btn" type="button" data-dist="1000">1000 m</button>
+          </div>
+        </div>
+        <div class="pause-sub-actions">
+          <button id="btn-pause-lights" class="pause-btn secondary-btn" type="button">Lights: ON</button>
+          <button id="btn-pause-phase" class="pause-btn secondary-btn" type="button">Skip Time</button>
+          <button id="btn-pause-restart" class="pause-btn secondary-btn" type="button">Restart</button>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      (function () {
+        window.__htBooted = false;
+        function showBootError(msg) {
+          var el = document.getElementById('error-banner');
+          if (!el) return;
+          el.classList.remove('hidden');
+          el.textContent = msg;
+        }
+        // Capture phase catches failed <script>, <img>, and resource loads that do not bubble
+        window.addEventListener('error', function (e) {
+          var t = e.target;
+          if (t && t !== window && (t.src || t.href)) {
+            var url = t.src || t.href;
+            showBootError('Missing file: ' + url + ' (check that src/ and public/ folders sit beside index.html)');
+            return;
+          }
+          showBootError('Error: ' + (e.message || 'Script/resource failed to load'));
+        }, true);
+        window.addEventListener('unhandledrejection', function (e) {
+          var reason = e.reason;
+          showBootError('Error: ' + ((reason && reason.message) ? reason.message : String(reason)));
+        });
+        setTimeout(function () {
+          if (!window.__htBooted) {
+            showBootError(
+              'Game script ./src/main.js did not start.\n' +
+              '• Make sure index.html, vercel.json, src/, and public/ are all uploaded at the SAME root level.\n' +
+              '• On Vercel, set Framework Preset to "Other" and Output Directory to ".".'
+            );
+          }
+        }, 5000);
+      })();
+    </script>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
