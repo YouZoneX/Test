@@ -256,38 +256,15 @@ export function createEnvironment(scene, settings) {
     uTime:     { value: 0.0 },
   };
   const skyGeo = new THREE.SphereGeometry(900, 32, 18);
-  const skyMat = new THREE.ShaderMaterial({
-    uniforms: skyUniforms,
-    vertexShader: SKY_VERT,
-    fragmentShader: SKY_FRAG,
-    side: THREE.BackSide,
-    depthWrite: false,
-    fog: false,
-  });
+  const skyMat = createVolumetricCloudMaterial(skyUniforms, settings.volumetricClouds === false ? 0 : (settings.cloudSteps ?? 14));
   const skyMesh = new THREE.Mesh(skyGeo, skyMat);
   skyMesh.frustumCulled = false;
   skyMesh.renderOrder = -100;
   scene.add(skyMesh);
 
-  // --- 2. Flocking Flying Birds (visible during Sunset & Dusk/Evening!) ---
-  const birdsGroup = new THREE.Group();
-  const birds = [];
-  const birdRand = createRng(5521);
-  for (let i = 0; i < 9; i++) {
-    const b = makeBirdMesh();
-    const scale = 0.75 + birdRand() * 0.48;
-    b.root.scale.setScalar(scale);
-    birdsGroup.add(b.root);
-    birds.push({
-      ...b,
-      baseX: -55 + birdRand() * 110,
-      baseY: 22 + birdRand() * 16,
-      baseZ: -75 - birdRand() * 95,
-      speed: 8 + birdRand() * 5.5,
-      phase: birdRand() * Math.PI * 2,
-      flapFreq: 4.5 + birdRand() * 2.2,
-    });
-  }
+  // --- 2. Instanced Flocking Birds (1 draw call for Sunset & Evening!) ---
+  const instancedBirds = createInstancedBirds(14);
+  const birdsGroup = instancedBirds.mesh;
   birdsGroup.visible = false;
   scene.add(birdsGroup);
 
@@ -358,6 +335,7 @@ export function createEnvironment(scene, settings) {
     fogDensity: 0.0018,
     exposure: 1.04,
     envIntensity: 0.68,
+    cloudAmt: 0.35,
     headlightsAuto: false,
   };
 
@@ -430,6 +408,7 @@ export function createEnvironment(scene, settings) {
     out.snowFactor = mixNum('snow');
     out.birdFactor = mixNum('birds');
     skyUniforms.uCloudAmt.value = mixNum('cloud');
+    out.cloudAmt = skyUniforms.uCloudAmt.value;
 
     // Keep dry clear road during Dawn, Day, Sunset, Evening, Night!
     // Force exact zero when target is dry and past first transition
@@ -495,24 +474,12 @@ export function createEnvironment(scene, settings) {
     const skyScale = Math.max(1.0, (renderDistance + 240) / 900);
     skyMesh.scale.setScalar(skyScale);
     skyUniforms.uTime.value = simTime;
+    skyUniforms.uWetFactor.value = out.wetFactor;
+    skyUniforms.uSnowFactor.value = out.snowFactor;
+    skyUniforms.uCamOffset.value.copy(cameraPos);
 
-    // Animate Sunset/Evening flying birds across the sky ahead of the truck
-    birdsGroup.visible = out.birdFactor > 0.05;
-    if (birdsGroup.visible) {
-      birdsGroup.position.set(cameraPos.x, cameraPos.y, cameraPos.z);
-      for (let i = 0; i < birds.length; i++) {
-        const b = birds[i];
-        const xSpan = 160;
-        const bx = ((b.baseX + simTime * b.speed) % xSpan) - xSpan * 0.5;
-        const by = b.baseY + Math.sin(simTime * 0.8 + b.phase) * 2.4;
-        const bz = b.baseZ + Math.cos(simTime * 0.25 + b.phase) * 8.0;
-        b.root.position.set(bx, by, bz);
-        b.root.rotation.y = Math.PI * 0.5 + Math.sin(simTime * 0.2 + b.phase) * 0.1;
-        const flap = Math.sin(simTime * b.flapFreq + b.phase) * 0.55;
-        b.lw.rotation.z = flap;
-        b.rw.rotation.z = -flap;
-      }
-    }
+    // Animate instanced flying birds across the sky ahead of the truck
+    instancedBirds.update(simTime, cameraPos, out.birdFactor > 0.05);
 
     // Update falling snowflakes (strictly active when snowFactor > 0.02!)
     snowMesh.visible = out.snowFactor > 0.02 && snowActiveCap > 0;
@@ -531,6 +498,7 @@ export function createEnvironment(scene, settings) {
     snowMesh,
     state: out,
     setSnowCount,
+    setCloudSteps(n) { skyUniforms.uSteps.value = Math.max(0, Math.min(24, Math.round(n))); },
     skipNextPhase,
     update,
   };
