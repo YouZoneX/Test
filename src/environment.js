@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { createVolumetricCloudMaterial } from './volumetricClouds.js';
+import { createInstancedBirds } from './instancing.js';
 
 function createRng(seed) {
   let state = seed >>> 0;
